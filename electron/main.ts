@@ -201,6 +201,7 @@ function setupWatcher(): void {
 
 function setupIpc(): void {
   ipcMain.handle('pet:get-config', () => config.get())
+  ipcMain.handle('pet:get-manifest', () => manifest)
   ipcMain.handle('pet:get-bounds', () => windowRect())
   ipcMain.handle('pet:get-display-area', () => {
     const d = screen.getDisplayMatching(win!.getBounds())

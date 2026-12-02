@@ -10,6 +10,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 
 const api: PetApi = {
   getConfig: () => ipcRenderer.invoke('pet:get-config'),
+  getManifest: () => ipcRenderer.invoke('pet:get-manifest'),
   getBounds: () => ipcRenderer.invoke('pet:get-bounds'),
   getDisplayArea: () => ipcRenderer.invoke('pet:get-display-area'),
   setPosition: (pos) => ipcRenderer.send('pet:set-position', pos),

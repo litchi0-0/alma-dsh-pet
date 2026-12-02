@@ -1,15 +1,12 @@
 // 渲染层入口：装配各模块、接 IPC 事件。
 import './style.css'
-import manifestJson from '../assets/manifest.json'
 import { videoSizeFor } from '../shared/defaults'
-import { parseManifest } from '../shared/manifest'
 import { BubbleHost } from './bubble'
 import { ClipPlayer } from './clips'
 import { PetController } from './state'
 
 async function main(): Promise<void> {
-  const manifest = parseManifest(manifestJson)
-  const config = await window.pet.getConfig()
+  const [manifest, config] = await Promise.all([window.pet.getManifest(), window.pet.getConfig()])
   const video = videoSizeFor(config.petHeight)
 
   const root = document.documentElement

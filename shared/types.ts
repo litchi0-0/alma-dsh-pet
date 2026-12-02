@@ -152,6 +152,8 @@ export type MenuAction =
 /** preload 通过 contextBridge 暴露给渲染层的 window.pet */
 export interface PetApi {
   getConfig(): Promise<PetConfig>
+  /** 主进程从 assets/manifest.json 读出来的清单（渲染层不直接 import，避免和 publicDir 打架） */
+  getManifest(): Promise<Manifest>
   getBounds(): Promise<Rect>
   /** 窗口所在屏幕的 workArea（去掉菜单栏 / Dock） */
   getDisplayArea(): Promise<Rect>
