@@ -32,7 +32,7 @@ v1 的验收标准：
 
 ## 4. 与 Alma 的耦合面（只有这些）
 
-桌宠是独立 Electron 应用，**不写入 Alma 的任何文件**，只通过 `alma` CLI 读取。耦合点全部收口在 `src/alma/bridge.ts`：
+桌宠是独立 Electron 应用，**不写入 Alma 的任何文件**，只通过 `alma` CLI 读取。耦合点全部收口在 `electron/almaBridge.ts`（调用）和 `src/alma/parse.ts`（解析）：
 
 | 用途 | 命令 | 超时 | 解析失败时 |
 |---|---|---|---|
@@ -47,41 +47,57 @@ v1 的验收标准：
 
 深链格式放在 `config.json` 的 `deepLinks` 里，Alma 改格式时只改配置。
 
-启动时做一次能力探测（`which alma` + `alma emotion get`）：`alma` 不在 PATH 或探测失败 → 整个 watcher 进入 offline 模式，每 30s 重试探测，桌宠其余功能不受影响。
+找 `alma` 二进制：GUI 启动的 Electron 拿到的 PATH 很短，`which alma` 可能找不到，所以按 **配置 `almaBin` → 环境变量 `ALMA_BIN` → `~/.local/bin/alma` → `/usr/local/bin/alma` → `/opt/homebrew/bin/alma` → `zsh -lc 'command -v alma'`** 的顺序解析（`~/.local/bin/alma` 是 Alma 安装时放的稳定包装脚本，指向 Alma.app 内置的 bun + cli）。找不到 → watcher 用 `OFFLINE_BRIDGE`，每 30s 重试解析，桌宠其余功能不受影响。
 
 ## 5. 目录结构
 
+> 实现计划把"纯逻辑"和"碰 DOM / Electron 的代码"分开，前者能进 vitest，后者靠 typecheck + 手动 smoke。`shared/` 同时被主进程（tsc 编译）和渲染层（Vite 打包）引用。
+
 ```
 alma-dsh-pet/
-├─ package.json
+├─ package.json / package-lock.json
 ├─ electron-builder.yml
-├─ tsconfig.json / tsconfig.node.json
-├─ vite.config.ts
+├─ tsconfig.json            # 渲染层 + 测试（DOM lib，noEmit，typecheck 用）
+├─ tsconfig.node.json       # 主进程 / preload / shared / src/alma（CommonJS → dist-electron/）
+├─ vite.config.mts          # 渲染层构建 + vitest 配置（publicDir = assets/）
+├─ index.html
 ├─ electron/
-│  ├─ main.ts          # 窗口、托盘、系统通知、位置持久化、开机自启、IPC
-│  └─ preload.ts       # contextBridge → window.pet
+│  ├─ main.ts               # 窗口、托盘、系统通知、位置持久化、开机自启、IPC、菜单
+│  ├─ preload.ts            # contextBridge → window.pet
+│  ├─ config.ts             # ConfigStore：userData/config.json 读写
+│  └─ almaBridge.ts         # CliAlmaBridge：execFile 跑 alma CLI；resolveAlmaBin 找二进制
+├─ shared/
+│  ├─ types.ts              # PetApi / AlmaEvent / Manifest / PetConfig / Rect 等契约类型
+│  └─ defaults.ts           # 默认配置 + mergeConfig()
 ├─ src/
-│  ├─ main.ts          # 渲染层入口：装配各模块
-│  ├─ state.ts         # 状态机 idle | random | drag | fly | react | sleep
-│  ├─ clips.ts         # ClipPlayer：<video> 双缓冲，加权选片，无缝衔接
-│  ├─ physics.ts       # 重力 / 反弹 / 摩擦 / 挤压拉伸 / 边界
-│  ├─ hit.ts           # 鼠标命中（包围盒）→ 通知主进程开关鼠标穿透
-│  ├─ bubble.ts        # 头顶气泡（队列、自动消失、可点击）
-│  ├─ menu.ts          # 右键菜单（经 IPC 由主进程弹原生菜单）
+│  ├─ main.ts               # 渲染层入口：装配各模块、接 IPC 事件
+│  ├─ global.d.ts           # window.pet 类型 + vite/client
+│  ├─ style.css
+│  ├─ state.ts              # PetController：状态机 + 拖拽 / 甩抛 / 点击 / 睡眠 / 事件处理
+│  ├─ selection.ts          # 纯函数：pickWeighted / filterAvailable / seededRng
+│  ├─ clips.ts              # ClipPlayer：双 <video>，idle 常驻循环，action 按需切入
+│  ├─ physics.ts            # 纯函数：step / throwVelocity / squashFor
+│  ├─ hit.ts                # 鼠标命中（包围盒）→ 通知主进程开关鼠标穿透
+│  ├─ bubble.ts             # 头顶气泡（队列、自动消失、可点击）
 │  └─ alma/
-│     ├─ bridge.ts     # 所有 alma CLI 调用 + 能力探测
-│     ├─ mood.ts       # valence/energy → mood 类别 → 各动画池权重
-│     └─ watcher.ts    # 轮询调度 + 差分（情绪 / 会话 / 在线）
+│     ├─ mood.ts            # 纯函数：classifyMood / effectiveWeights / randomIntervalMs
+│     ├─ parse.ts           # 纯函数：解析 emotion / threads / fatigue / status 输出
+│     ├─ diff.ts            # 纯函数：threads 快照差分
+│     └─ watcher.ts         # Watcher 类：轮询调度，依赖注入的 AlmaBridge 接口
 ├─ assets/
-│  ├─ webm/            # 17 段素材（见 §7）
-│  ├─ manifest.json    # 动画清单 + 物理参数（§7）
-│  └─ tray.png         # 托盘图标（先用 dsh-pet 的 logo.png）
+│  ├─ webm/                 # 16 段素材 + LICENSE-dsh-pet.txt（见 §7）
+│  ├─ manifest.json         # 动画清单 + 物理参数 + mood 规则（§7）
+│  └─ tray.png              # 托盘图标（dsh-pet 的 logo.png）
 ├─ scripts/
-│  └─ fetch-assets.mjs # 按 manifest 从 dsh-pet raw 拉素材，跳过已存在
+│  ├─ fetch-assets.mjs      # 按 manifest 从 dsh-pet raw 拉素材，跳过已存在
+│  └─ dev.mjs               # 起 Vite → 编译主进程 → 起 Electron
 └─ test/
+   ├─ manifest.test.ts      # manifest 自洽 + 素材文件齐全
+   ├─ config.test.ts        # mergeConfig
    ├─ physics.test.ts
    ├─ mood.test.ts
-   ├─ clips.test.ts
+   ├─ selection.test.ts
+   ├─ parse.test.ts
    └─ watcher.test.ts
 ```
 
@@ -90,7 +106,7 @@ alma-dsh-pet/
 ### 6.1 窗口（electron/main.ts）
 
 - `BrowserWindow`：`transparent: true`、`frame: false`、`alwaysOnTop: true`（level `floating`）、`hasShadow: false`、`skipTaskbar: true`、`resizable: false`
-- 尺寸：`petHeight`（默认 300px）× 16/9 为视频区宽度，窗口高 = 视频高 + 140px 气泡区，宽 = 视频宽 + 40px 边距
+- 尺寸：`petHeight`（默认 260px，与 dsh-pet 默认 462 宽一致）× 16/9 为视频区宽度，窗口高 = 视频高 + 140px 气泡区 + 20px 底边距，宽 = 视频宽 + 40px 边距
 - 鼠标穿透：默认 `setIgnoreMouseEvents(true, { forward: true })`，渲染层 `hit.ts` 在 `mousemove` 时判断指针是否在宠物包围盒 / 气泡上，通过 IPC `pet:set-ignore` 切换。这样透明区域不会挡住后面的窗口
 - 位置：记忆到 `config.json`，首次按 `corner: top-right, marginX: 24, marginY: 100` 放置；启动时校验位置在当前某块屏幕的 workArea 内，不在就回默认角落
 - 托盘：图标 + 菜单（显示 / 隐藏、退出）
@@ -107,7 +123,7 @@ drag ──(pointerup，|v| < 400px/s)──▶ idle
 drag ──(pointerup，|v| ≥ 400px/s)──▶ fly
 fly ──(落地且 |v| < 50px/s)──▶ idle
 任意非 sleep 态 ──(click，位移 < 6px)──▶ react ──(播完)──▶ 回到之前的状态
-任意非 sleep 态 ──(thread:updated)──▶ react(events.done) + 气泡 ──(播完)──▶ 回到之前的状态
+idle|random ──(thread:updated)──▶ react(events.done) + 气泡 ──(播完)──▶ idle（drag / fly / react 态收到时只冒泡 + 通知，不打断）
 任意态 ──(右键"睡觉" 或 Alma 睡着)──▶ sleep.start ──▶ sleep.loop
 sleep ──(click 或右键"起来" 或 Alma 醒了)──▶ sleep.end ──▶ idle
 ```
@@ -150,7 +166,7 @@ sleep ──(click 或右键"起来" 或 Alma 醒了)──▶ sleep.end ──�
 |---|---|---|
 | sleepy | energy ≤ 3 | random 池：哈欠 ×4、小憩 ×3；随机间隔 ×1.5 |
 | happy | valence ≥ 7 且 energy ≥ 6 | random 池：哼歌 ×3；clicks 池只留"开心跃动" |
-| grumpy | valence ≤ 4 | clicks 池只留"傲娇生气"；impacts 概率 ×2 |
+| grumpy | valence ≤ 4 | random 池：东张西望 ×2；clicks 池只留"傲娇生气" |
 | neutral | 其余 | manifest 默认权重 |
 
 按 **sleepy → happy → grumpy → neutral** 的顺序判定，先命中先得（例：energy 2 且 valence 8 → sleepy）。
@@ -164,7 +180,7 @@ sleep ──(click 或右键"起来" 或 Alma 醒了)──▶ sleep.end ──�
 | emotion | 3s | `alma emotion get` → `mood.ts` 分类 → 变了就发 `mood` |
 | threads | 10s | `alma threads --all --json` → 与上次快照按 `id` 比 `updatedAt`；**只对上次快照里已有的线程**判断，避免启动时把历史会话全报一遍；有变化 → 发 `thread:updated { id, title }` |
 | status | 30s | `alma status` → 在线 ↔ 离线切换时发 `alma:online` / `alma:offline`（离线时 emotion / threads 任务跳过） |
-| fatigue | 60s | `alma fatigue` → 睡着 ↔ 醒来的切换点发 `sleep` / `wake`（只在切换时发，避免和用户操作打架） |
+| fatigue | 60s | `alma fatigue` → 睡着 ↔ 醒来的切换点发 `sleep` / `wake`（只在切换时发，避免和用户操作打架；首次探测若已是睡着也发一次 `sleep`，让桌宠启动时就能和 Alma 对齐） |
 
 `thread:updated` 的处理：非 sleep 态 → 切 `react` 播 `events.done` + 气泡「「{title}」有新回复」；sleep 态 → 不动、不冒泡。两种情况都发系统通知（标题 = 会话标题，正文 = "有新回复"），点击跳 `alma://thread/{id}`。
 
@@ -212,7 +228,10 @@ manifest 同时承载：物理参数、默认尺寸 / 角落、各池基础权�
 
 - `physics.test.ts`：自由落体落地后速度归零、水平摩擦衰减、撞左右边速度反向且衰减、形变量不超 squashMax
 - `mood.test.ts`：四个类别的边界值（valence 7 / energy 6、energy 3、valence 4）
-- `clips.test.ts`：加权选择分布（固定种子跑 1000 次，比例误差 < 10%）、不连续重复、缺素材剔除
+- `selection.test.ts`：加权选择分布（固定种子跑 1000 次，比例误差 < 10%）、不连续重复、缺素材剔除
+- `parse.test.ts`：emotion JSON、fatigue 的 awake / asleep / 垃圾输出、threads 数组与非数组、status 在线判定
+- `manifest.test.ts`：每个池里的片都在 `assets/webm/` 有非空文件；mood 规则引用的片名都存在于对应池
+- `config.test.ts`：`mergeConfig` 对垃圾输入回默认、对部分输入合并
 - `watcher.test.ts`：threads 差分——首次快照不报、已有线程 updatedAt 变化报一次、新线程不报、离线时不请求
 - 手动 smoke：拖拽甩出屏幕边能弹回、透明区不挡点击、通知点击能跳会话、睡觉 / 起来双向同步、Alma 退出后桌宠仍在且只提示一次
 
