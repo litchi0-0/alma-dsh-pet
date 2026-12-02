@@ -1,5 +1,5 @@
-// 解析 alma CLI 的原始输出。纯函数，输入永远是字符串（stdout），解析不出来就返回 null / 默认值。
-import type { EmotionSnapshot, ThreadInfo } from '../../shared/types'
+// 解析 alma CLI 的原始输出。纯函数，输入永远是字符串（stdout / HTTP body），解析不出来就返回 null / 默认值。
+import type { EmotionSnapshot, RunStatus, ThreadInfo } from '../../shared/types'
 
 function clamp01to10(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(10, v)) : null
@@ -60,6 +60,45 @@ export function parseThreads(raw: string): ThreadInfo[] | null {
       out.push({ id: t.id, title: typeof t.title === 'string' && t.title ? t.title : '未命名会话', updatedAt: t.updatedAt })
     }
     return out
+  } catch {
+    return null
+  }
+}
+
+function count(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0
+}
+
+/**
+ * `GET /api/threads/:id/run-status`：
+ *   {"id":"…","title":"…","busy":true,"reasons":["generating"],
+ *    "activity":{"generating":true,"sending":0,"queuedSteers":0,"pendingResumes":0,"backgroundShells":0,"backgroundTasks":0,"goalRunning":false},
+ *    "state":"running","endedAt":"…"}
+ * 缺 id / busy 不是布尔 → null
+ */
+export function parseRunStatus(raw: string): RunStatus | null {
+  try {
+    const o = JSON.parse(raw) as unknown
+    if (typeof o !== 'object' || o === null) return null
+    const t = o as Record<string, unknown>
+    if (typeof t.id !== 'string' || typeof t.busy !== 'boolean') return null
+    const a = (typeof t.activity === 'object' && t.activity !== null ? t.activity : {}) as Record<string, unknown>
+    return {
+      id: t.id,
+      title: typeof t.title === 'string' ? t.title : '',
+      busy: t.busy,
+      state: typeof t.state === 'string' ? t.state : '',
+      reasons: Array.isArray(t.reasons) ? t.reasons.filter((r): r is string => typeof r === 'string') : [],
+      activity: {
+        generating: a.generating === true,
+        sending: count(a.sending),
+        queuedSteers: count(a.queuedSteers),
+        pendingResumes: count(a.pendingResumes),
+        backgroundShells: count(a.backgroundShells),
+        backgroundTasks: count(a.backgroundTasks),
+        goalRunning: a.goalRunning === true,
+      },
+    }
   } catch {
     return null
   }

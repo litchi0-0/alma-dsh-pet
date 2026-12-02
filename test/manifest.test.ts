@@ -15,9 +15,17 @@ function fileSize(path: string): number {
 }
 
 describe('manifest', () => {
-  it('能通过校验，且恰好 16 段片', () => {
-    expect(allClipNames(manifest)).toHaveLength(16)
+  it('能通过校验，且恰好 21 段片（16 + 5 段工作状态）', () => {
+    expect(allClipNames(manifest)).toHaveLength(21)
     expect(manifest.animations.sleep.start[0].name).toBe('睡觉-开始')
+    expect(manifest.animations.events.workStatus.map((c) => c.name)).toEqual([
+      '工作状态-思考冒泡',
+      '工作状态-忙碌点按',
+      '工作状态-清点归档',
+      '工作状态-原地踱步张望',
+      '工作状态-雀跃庆祝',
+      '工作状态-垂头叹气冒汗',
+    ])
   })
 
   it('每个池里的片在 assets/webm/ 都有非空文件', () => {
@@ -26,6 +34,12 @@ describe('manifest', () => {
       if (fileSize(join(webmDir, `${name}.webm`)) === 0) missing.push(name)
     }
     expect(missing).toEqual([])
+  })
+
+  it('点击音效在 assets/sound/ 下', () => {
+    expect(fileSize(join(root, 'assets', 'sound', manifest.sound.click))).toBeGreaterThan(0)
+    expect(manifest.sound.clickVolume).toBe(0.5)
+    expect(manifest.sound.clickThrottleMs).toBe(100)
   })
 
   it('mood 规则引用的片名都存在于对应池', () => {

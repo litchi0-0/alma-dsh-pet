@@ -30,6 +30,7 @@ export const DEFAULT_CONFIG: PetConfig = {
   idleLines: [...DEFAULT_IDLE_LINES],
   lastMood: 'unknown',
   almaBin: null,
+  clickSound: true,
 }
 
 const PET_HEIGHT_MIN = 80
@@ -79,6 +80,7 @@ export function mergeConfig(input: unknown): PetConfig {
   }
   if (typeof input.alwaysOnTop === 'boolean') out.alwaysOnTop = input.alwaysOnTop
   if (typeof input.launchAtLogin === 'boolean') out.launchAtLogin = input.launchAtLogin
+  if (typeof input.clickSound === 'boolean') out.clickSound = input.clickSound
 
   if (isObj(input.deepLinks)) {
     const thread = nonEmptyString(input.deepLinks.thread)

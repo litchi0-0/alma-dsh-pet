@@ -88,6 +88,7 @@ export function parseManifest(input: unknown): Manifest {
   const w = isObj(input.window) ? input.window : {}
   const r = isObj(input.random) ? input.random : {}
   const b = isObj(input.bubble) ? input.bubble : {}
+  const s = isObj(input.sound) ? input.sound : {}
   const p = isObj(input.physics) ? input.physics : {}
   const src = isObj(input.source) ? input.source : {}
 
@@ -103,6 +104,7 @@ export function parseManifest(input: unknown): Manifest {
       dir: str(src.dir, 'source.dir'),
       license: str(src.license, 'source.license'),
       trayIcon: str(src.trayIcon, 'source.trayIcon'),
+      clickSound: src.clickSound === undefined ? undefined : str(src.clickSound, 'source.clickSound'),
     },
     defaults: {
       petHeight: d.petHeight === undefined ? 260 : num(d.petHeight, 'defaults.petHeight'),
@@ -132,13 +134,21 @@ export function parseManifest(input: unknown): Manifest {
       durationMs: b.durationMs === undefined ? 5000 : num(b.durationMs, 'bubble.durationMs'),
       maxVisible: b.maxVisible === undefined ? 2 : num(b.maxVisible, 'bubble.maxVisible'),
     },
+    sound: {
+      click: s.click === undefined ? 'click-duck.wav' : str(s.click, 'sound.click'),
+      clickVolume: s.clickVolume === undefined ? 0.5 : num(s.clickVolume, 'sound.clickVolume'),
+      clickThrottleMs: s.clickThrottleMs === undefined ? 100 : num(s.clickThrottleMs, 'sound.clickThrottleMs'),
+    },
     animations: {
       idle: clips(a.idle, 'animations.idle'),
       drag: clips(a.drag, 'animations.drag'),
       clicks: clips(a.clicks, 'animations.clicks'),
       impacts: clips(a.impacts, 'animations.impacts'),
       random: clips(a.random, 'animations.random'),
-      events: { done: clips(ev.done, 'animations.events.done') },
+      events: {
+        done: clips(ev.done, 'animations.events.done'),
+        workStatus: ev.workStatus === undefined ? [] : clips(ev.workStatus, 'animations.events.workStatus'),
+      },
       sleep: {
         start: clips(sl.start, 'animations.sleep.start'),
         loop: clips(sl.loop, 'animations.sleep.loop'),
@@ -160,6 +170,7 @@ export function allClipNames(manifest: Manifest): string[] {
   const names = new Set<string>()
   for (const pool of POOL_NAMES) for (const c of manifest.animations[pool]) names.add(c.name)
   for (const c of manifest.animations.events.done) names.add(c.name)
+  for (const c of manifest.animations.events.workStatus) names.add(c.name)
   for (const phase of ['start', 'loop', 'end'] as const) {
     for (const c of manifest.animations.sleep[phase]) names.add(c.name)
   }

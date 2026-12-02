@@ -21,6 +21,7 @@ const api: PetApi = {
   contextMenu: (opts) => ipcRenderer.send('pet:context-menu', opts),
   almaSleep: () => ipcRenderer.send('pet:alma-sleep'),
   almaWake: () => ipcRenderer.send('pet:alma-wake'),
+  readAsset: (kind, name) => ipcRenderer.invoke('pet:read-asset', kind, name),
   onEvent: (cb) => subscribe<AlmaEvent>('pet:event', cb),
   onMenu: (cb) => subscribe<MenuAction>('pet:menu', cb),
 }

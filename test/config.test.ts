@@ -9,13 +9,19 @@ describe('mergeConfig', () => {
   })
 
   it('部分输入：认得的保留，其余回默认', () => {
-    const c = mergeConfig({ petHeight: 300, alwaysOnTop: false, deepLinks: { thread: 'myapp://t/{id}' } })
+    const c = mergeConfig({ petHeight: 300, alwaysOnTop: false, clickSound: false, deepLinks: { thread: 'myapp://t/{id}' } })
     expect(c.petHeight).toBe(300)
     expect(c.alwaysOnTop).toBe(false)
+    expect(c.clickSound).toBe(false)
     expect(c.deepLinks.thread).toBe('myapp://t/{id}')
     expect(c.deepLinks.newThread).toBe(DEFAULT_CONFIG.deepLinks.newThread)
     expect(c.launchAtLogin).toBe(DEFAULT_CONFIG.launchAtLogin)
     expect(c.idleLines).toEqual(DEFAULT_CONFIG.idleLines)
+  })
+
+  it('clickSound 默认开，非法值回默认', () => {
+    expect(DEFAULT_CONFIG.clickSound).toBe(true)
+    expect(mergeConfig({ clickSound: 'no' }).clickSound).toBe(true)
   })
 
   it('非法字段逐个回默认，不影响别的字段', () => {

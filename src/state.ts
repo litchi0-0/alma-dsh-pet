@@ -1,16 +1,18 @@
-// PetController：状态机 + 拖拽 / 甩抛 / 点击 / 睡眠 / Alma 事件处理。碰 DOM 和 window.pet 的代码都在这。
-import type { AlmaEvent, ClipPoolName, Manifest, MenuAction, Mood, PetApi, PhysicsParams, Rect, WeightedClip } from '../shared/types'
+// PetController：状态机 + 拖拽 / 甩抛 / 点击 / 睡眠 / 工作状态 / Alma 事件处理。碰 DOM 和 window.pet 的代码都在这。
+import type { AlmaEvent, ClipPoolName, Manifest, MenuAction, Mood, PetApi, PhysicsParams, Rect, WeightedClip, WorkState } from '../shared/types'
 import { effectiveWeights, randomIntervalMs } from './alma/mood'
+import { WORK_INDEX } from './alma/work'
 import type { BubbleHost } from './bubble'
 import type { ClipPlayer } from './clips'
+import type { Feedback } from './feedback'
 import { MouseIgnoreController } from './hit'
 import { isSettled, squashFor, squashOffset, squashScale, step, throwVelocity, type Body, type Bounds, type HitSide, type VelocitySample } from './physics'
 import { filterAvailable, pickWeighted, type Rng } from './selection'
 
-export type PetState = 'idle' | 'random' | 'drag' | 'fly' | 'react' | 'sleep'
+export type PetState = 'idle' | 'random' | 'drag' | 'fly' | 'react' | 'work' | 'sleep'
 export type SleepPhase = 'start' | 'loop' | 'end'
 
-/** 一组片 + 它在 mood 规则里对应的池（events.done / sleep.* 没有 mood 规则，借 idle 的空规则） */
+/** 一组片 + 它在 mood 规则里对应的池（events.* / sleep.* 没有 mood 规则，借 idle 的空规则） */
 interface ClipSource {
   key: string
   clips: WeightedClip[]
@@ -23,6 +25,8 @@ export interface ControllerDeps {
   petBox: HTMLElement
   player: ClipPlayer
   bubbles: BubbleHost
+  /** 按下瞬间的 Q 弹 + 嘎嘎声 */
+  feedback: Feedback
   initialMood: Mood
   idleLines: readonly string[]
   rng?: Rng
@@ -42,6 +46,8 @@ export class PetController {
   mood: Mood
   /** 逻辑上的"睡着"，和 state 分开：睡着时被拖拽，state 会短暂变成 drag */
   asleep = false
+  /** Alma 当前在干什么（来自 run-status 轮询）；非 idle 时待机动画换成对应的工作状态动画 */
+  working: WorkState = 'idle'
 
   private readonly deps: ControllerDeps
   private readonly P: PhysicsParams
@@ -99,6 +105,13 @@ export class PetController {
     return { key: `sleep.${phase}`, clips: this.deps.manifest.animations.sleep[phase], rulesPool: 'idle' }
   }
 
+  /** 工作状态档位 → workStatus 池里对应的那一片（dsh-pet 的 workStatus 是按档位排的数组，每档一片） */
+  private sourceWork(state: WorkState): ClipSource {
+    if (state === 'idle') return { key: 'work.idle', clips: [], rulesPool: 'idle' }
+    const entry = this.deps.manifest.animations.events.workStatus[WORK_INDEX[state]]
+    return { key: `work.${state}`, clips: entry ? [entry] : [], rulesPool: 'idle' }
+  }
+
   private pick(src: ClipSource): WeightedClip | null {
     const weighted = effectiveWeights(src.rulesPool, src.clips, this.mood, this.deps.manifest.mood)
     const avail = filterAvailable(weighted, this.deps.player.availabilityFilter)
@@ -123,8 +136,10 @@ export class PetController {
 
   // ---------- 状态迁移 ----------
 
+  /** 回待机：Alma 正忙的话进工作状态，不忙才真的待机 */
   private async enterIdle(): Promise<void> {
     this.cancelRandom()
+    if (this.working !== 'idle' && !this.asleep) return this.enterWork()
     this.state = 'idle'
     this.scheduleRandom()
     if (!(await this.playSource(this.source('idle'), true))) {
@@ -132,6 +147,20 @@ export class PetController {
       const any = this.pick(this.source('random'))
       if (any) await this.deps.player.play(any.name, true)
     }
+  }
+
+  /** 工作状态：播对应档位的片，播完再播（池里多片就轮换）；不随机小动作 */
+  private async enterWork(): Promise<void> {
+    this.cancelRandom()
+    this.stopRaf()
+    this.state = 'work'
+    const src = this.sourceWork(this.working)
+    if (src.clips.length === 0) {
+      // 这个档位没配片：退回待机片但保持工作状态
+      await this.playSource(this.source('idle'), true)
+      return
+    }
+    if (!(await this.playSource(src, false))) await this.playSource(this.source('idle'), true)
   }
 
   private scheduleRandom(): void {
@@ -302,8 +331,15 @@ export class PetController {
   onClipEnded(_name: string): void {
     switch (this.state) {
       case 'random':
-      case 'react':
         void this.enterIdle()
+        break
+      case 'react':
+        // 回应播完：Alma 还在忙就回去干活，否则待机
+        void (this.working !== 'idle' && !this.asleep ? this.enterWork() : this.enterIdle())
+        break
+      case 'work':
+        // 工作片播完接着播（池里多片就轮换）
+        void this.enterWork()
         break
       case 'fly':
         // 撞击片播完，继续飞（悬空片）
@@ -322,6 +358,7 @@ export class PetController {
   onClipError(name: string): void {
     if (this.state === 'sleep') void this.startSleepPhase(this.asleep ? this.sleepPhase : 'end')
     else if (this.state === 'idle') void this.enterIdle()
+    else if (this.state === 'work') void this.enterWork()
     else this.onClipEnded(name)
   }
 
@@ -346,6 +383,9 @@ export class PetController {
 
   private onPointerDown(e: PointerEvent): void {
     if (e.button !== 0 || this.pointerStart) return
+    // 按下就给反馈：身体 Q 弹一下 + 嘎嘎一声，不等素材解码
+    this.deps.feedback.bounce('tap')
+    void this.deps.feedback.click()
     this.dragFromSleep = this.asleep
     this.pointerStart = { x: e.clientX, y: e.clientY, t: e.timeStamp }
     this.lastClient = { x: e.clientX, y: e.clientY }
@@ -431,6 +471,8 @@ export class PetController {
       await this.exitSleep(true)
       return
     }
+    // Alma 正在干活：按下时的 Q 弹 + 嘎嘎已经给过了，不再插播完整表情动画
+    if (this.working !== 'idle' && this.state === 'work') return
     await this.enterReact(this.source('clicks'))
   }
 
@@ -449,6 +491,9 @@ export class PetController {
         break
       case 'reset-position':
         this.onResetPosition()
+        break
+      case 'set-click-sound':
+        this.deps.feedback.setEnabled(m.enabled)
         break
     }
   }
@@ -489,12 +534,29 @@ export class PetController {
       case 'wake':
         void this.exitSleep(false)
         break
+      case 'work':
+        this.onWork(e.state)
+        break
     }
+  }
+
+  /** Alma 开始 / 停止干活：正在待机或随机动作时立刻切工作片；拖拽 / 飞行 / 回应中的等它们结束再说 */
+  private onWork(state: WorkState): void {
+    const was = this.working
+    this.working = state
+    if (state === 'idle') {
+      if (this.state === 'work') void this.enterIdle()
+      return
+    }
+    if (was === 'idle' && (this.state === 'idle' || this.state === 'random')) void this.enterWork()
+    else if (this.state === 'work' && was !== state) void this.enterWork()
   }
 
   private onThreadUpdated(id: string, title: string): void {
     if (this.asleep) return // 睡着：不动、不冒泡（系统通知由主进程照发）
     this.deps.bubbles.show(`「${title}」有新回复`, { onClick: () => this.deps.api.openThread(id) })
-    if (this.state === 'idle' || this.state === 'random') void this.enterReact(this.sourceEventsDone())
+    if (this.state === 'idle' || this.state === 'random' || this.state === 'work') {
+      void this.enterReact(this.sourceEventsDone())
+    }
   }
 }

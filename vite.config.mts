@@ -1,10 +1,10 @@
 import { defineConfig } from 'vitest/config'
 
-// 渲染层由 Vite 打包到 dist/；assets/ 作为 publicDir，整个目录原样复制进 dist/
-// （dist/webm/*.webm、dist/manifest.json、dist/tray.png），Electron 用 file:// 相对路径加载。
+// 渲染层由 Vite 打包到 dist/。素材不进 publicDir：主进程从 assets/ 读字节经 IPC 给渲染层做 blob URL，
+// 这样 file:// 下也能秒切，也不用把 webm 复制一份进 dist/。
 export default defineConfig({
   base: './',
-  publicDir: 'assets',
+  publicDir: false,
   clearScreen: false,
   server: {
     port: 5173,

@@ -14,17 +14,22 @@ const names = new Set()
 const add = (c) => names.add(typeof c === 'string' ? c : c.name)
 for (const key of ['idle', 'drag', 'clicks', 'impacts', 'random']) for (const c of manifest.animations[key]) add(c)
 for (const c of manifest.animations.events.done) add(c)
+for (const c of manifest.animations.events.workStatus ?? []) add(c)
 for (const phase of ['start', 'loop', 'end']) for (const c of manifest.animations.sleep[phase]) add(c)
 
-const { repo, ref, dir, trayIcon } = manifest.source
+const { repo, ref, dir, trayIcon, clickSound } = manifest.source
 const raw = (p) => `https://raw.githubusercontent.com/${repo}/${ref}/${p}`
 
 const webmDir = join(root, 'assets/webm')
+const soundDir = join(root, 'assets/sound')
 mkdirSync(webmDir, { recursive: true })
+mkdirSync(soundDir, { recursive: true })
 
+const soundName = manifest.sound?.click ?? 'click-duck.wav'
 const targets = [
   ...[...names].map((name) => ({ url: raw(`${dir}/${encodeURIComponent(name)}.webm`), dest: join(webmDir, `${name}.webm`) })),
   { url: raw(trayIcon), dest: join(root, 'assets/tray.png') },
+  ...(clickSound ? [{ url: raw(clickSound), dest: join(soundDir, soundName) }] : []),
   { url: raw('LICENSE'), dest: join(webmDir, 'LICENSE-dsh-pet.txt') },
 ]
 

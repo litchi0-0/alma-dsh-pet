@@ -12,11 +12,18 @@ interface Script {
   emotion?: string[]
   threads?: string[]
   fatigue?: string[]
+  /** 按线程 id 给 run-status 的输出序列；没写的线程一律回"不忙" */
+  runStatus?: Record<string, string[]>
 }
+
+const IDLE_RS = (id: string, title = 'T') =>
+  JSON.stringify({ id, title, busy: false, reasons: [], activity: { generating: false }, state: 'done' })
+const BUSY_RS = (id: string, title = 'T', activity: Record<string, unknown> = { generating: true }) =>
+  JSON.stringify({ id, title, busy: true, reasons: [], activity, state: 'running' })
 
 /** 按脚本顺序返回输出；脚本用完就一直重复最后一项。记录每个方法被调了几次。 */
 function scriptedBridge(script: Script) {
-  const calls = { status: 0, emotion: 0, threads: 0, fatigue: 0, sleep: 0, wake: 0 }
+  const calls = { status: 0, emotion: 0, threads: 0, fatigue: 0, sleep: 0, wake: 0, runStatus: {} as Record<string, number> }
   const next = (q: string[] | undefined, fallback: string) => {
     if (!q || q.length === 0) return fallback
     const v = q.length > 1 ? q.shift()! : q[0]
@@ -29,6 +36,10 @@ function scriptedBridge(script: Script) {
     fatigue: () => (calls.fatigue++, Promise.resolve(next(script.fatigue, AWAKE))),
     sleep: () => (calls.sleep++, Promise.resolve('ok')),
     wake: () => (calls.wake++, Promise.resolve('ok')),
+    runStatus: (id) => {
+      calls.runStatus[id] = (calls.runStatus[id] ?? 0) + 1
+      return Promise.resolve(next(script.runStatus?.[id], IDLE_RS(id)))
+    },
   }
   return { bridge, calls }
 }
@@ -203,6 +214,92 @@ describe('Watcher', () => {
     await w.requestSleep()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(sleepEv(events)).toEqual([])
+    w.stop()
+  })
+})
+
+describe('Watcher · 工作状态', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const workEv = (evs: AlmaEvent[]) => evs.filter((e) => e.type === 'work')
+
+  it('线程忙 → 发 work；档位变了再发；忙的线程停了 → 发 work idle', async () => {
+    const { bridge, calls } = scriptedBridge({
+      threads: [threadsJson([{ id: 'a', title: 'A', updatedAt: new Date().toISOString() }])],
+    })
+    // 用变量控制 run-status 的答案，这样断言不依赖"推进了几个周期"
+    let answer: string | null = BUSY_RS('a', 'A')
+    bridge.runStatus = (id) => {
+      calls.runStatus[id] = (calls.runStatus[id] ?? 0) + 1
+      return Promise.resolve(answer ?? IDLE_RS(id, 'A'))
+    }
+    const events: AlmaEvent[] = []
+    const w = new Watcher(bridge, { onEvent: (e) => events.push(e) })
+    w.start()
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(workEv(events)).toEqual([{ type: 'work', state: 'thinking', threadId: 'a', title: 'A' }])
+    expect(w.currentWork.state).toBe('thinking')
+
+    answer = BUSY_RS('a', 'A', { backgroundTasks: 1 }) // 变成在跑后台任务
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(workEv(events).at(-1)).toEqual({ type: 'work', state: 'working', threadId: 'a', title: 'A' })
+    expect(workEv(events)).toHaveLength(2) // 同档位不重复发
+
+    answer = null // 停了
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(workEv(events).at(-1)).toEqual({ type: 'work', state: 'idle', threadId: null, title: null })
+    expect(w.currentWork.state).toBe('idle')
+    expect(calls.runStatus.a).toBeGreaterThanOrEqual(3)
+    w.stop()
+  })
+
+  it('只查最近更新过或上一轮正忙的线程；很久没更新的不查', async () => {
+    const { bridge, calls } = scriptedBridge({
+      threads: [
+        threadsJson([
+          { id: 'fresh', title: '', updatedAt: new Date().toISOString() },
+          { id: 'old', title: '', updatedAt: '2020-01-01T00:00:00Z' },
+        ]),
+      ],
+      runStatus: { fresh: [BUSY_RS('fresh')] },
+    })
+    const events: AlmaEvent[] = []
+    const w = new Watcher(bridge, { onEvent: (e) => events.push(e) })
+    w.start()
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(calls.runStatus.fresh).toBeGreaterThan(0)
+    expect(calls.runStatus.old).toBeUndefined()
+    w.stop()
+  })
+
+  it('离线时把工作状态清回 idle，并不再查 run-status', async () => {
+    const { bridge, calls } = scriptedBridge({
+      status: [RUNNING, '❌ not running', '❌ not running'],
+      threads: [threadsJson([{ id: 'a', title: 'A', updatedAt: new Date().toISOString() }])],
+      runStatus: { a: [BUSY_RS('a', 'A')] },
+    })
+    const events: AlmaEvent[] = []
+    const w = new Watcher(bridge, { onEvent: (e) => events.push(e) })
+    w.start()
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(w.currentWork.state).toBe('thinking')
+
+    await vi.advanceTimersByTimeAsync(60_000) // status 30s 一次，中间会掉线
+    expect(w.isOnline).toBe(false)
+    expect(w.currentWork.state).toBe('idle')
+    expect(workEv(events).at(-1)).toEqual({ type: 'work', state: 'idle', threadId: null, title: null })
+
+    const afterOffline = calls.runStatus.a ?? 0
+    await vi.advanceTimersByTimeAsync(30_000) // 掉线期间一次都不该查
+    expect(calls.runStatus.a).toBe(afterOffline)
     w.stop()
   })
 })

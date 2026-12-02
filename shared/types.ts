@@ -63,6 +63,7 @@ export interface Manifest {
     dir: string
     license: string
     trayIcon: string
+    clickSound?: string
   }
   defaults: {
     petHeight: number
@@ -87,13 +88,23 @@ export interface Manifest {
     durationMs: number
     maxVisible: number
   }
+  sound: {
+    /** 点击音效文件名（assets/sound/ 下） */
+    click: string
+    clickVolume: number
+    clickThrottleMs: number
+  }
   animations: {
     idle: WeightedClip[]
     drag: WeightedClip[]
     clicks: WeightedClip[]
     impacts: WeightedClip[]
     random: WeightedClip[]
-    events: { done: WeightedClip[] }
+    events: {
+      done: WeightedClip[]
+      /** 按工作状态档位排列，索引对齐 WorkStateIdx：0 thinking 1 working 2 result 3 waiting 4 success 5 error */
+      workStatus: WeightedClip[]
+    }
     sleep: { start: WeightedClip[]; loop: WeightedClip[]; end: WeightedClip[] }
   }
   mood: MoodRules
@@ -114,6 +125,30 @@ export interface PetConfig {
   lastMood: Mood
   /** 显式指定 alma 二进制；null = 按默认顺序探测 */
   almaBin: string | null
+  /** 点宠物时播不播嘎嘎声 */
+  clickSound: boolean
+}
+
+/** Alma 在干什么：idle = 没任务；其余三档对应 dsh-pet 的工作状态动画 */
+export type WorkState = 'idle' | 'thinking' | 'working' | 'waiting'
+
+/** `GET /api/threads/:id/run-status` 的内容 */
+export interface RunStatus {
+  id: string
+  title: string
+  busy: boolean
+  /** done | error | stopped | running | ... */
+  state: string
+  reasons: string[]
+  activity: {
+    generating: boolean
+    sending: number
+    queuedSteers: number
+    pendingResumes: number
+    backgroundShells: number
+    backgroundTasks: number
+    goalRunning: boolean
+  }
 }
 
 /** watcher（主进程）→ 渲染层的事件 */
@@ -124,6 +159,8 @@ export type AlmaEvent =
   | { type: 'alma:offline' }
   | { type: 'sleep' }
   | { type: 'wake' }
+  /** 工作状态变了（含回到 idle）；threadId / title 是当前最忙的那个线程 */
+  | { type: 'work'; state: WorkState; threadId: string | null; title: string | null }
 
 /** 所有 alma CLI 调用的抽象：成功 resolve stdout，失败 / 超时 / 非零退出 reject。 */
 export interface AlmaBridge {
@@ -133,6 +170,8 @@ export interface AlmaBridge {
   status(): Promise<string>
   sleep(): Promise<string>
   wake(): Promise<string>
+  /** 某个线程的 run-status JSON（走本地 HTTP，CLI 没有非阻塞等价命令） */
+  runStatus(threadId: string): Promise<string>
 }
 
 /** 屏幕坐标下的矩形（dip） */
@@ -148,6 +187,7 @@ export type MenuAction =
   | { action: 'say' }
   | { action: 'sleep-toggle' }
   | { action: 'reset-position' }
+  | { action: 'set-click-sound'; enabled: boolean }
 
 /** preload 通过 contextBridge 暴露给渲染层的 window.pet */
 export interface PetApi {
@@ -165,6 +205,8 @@ export interface PetApi {
   contextMenu(opts: { sleeping: boolean }): void
   almaSleep(): void
   almaWake(): void
+  /** 读 assets/webm/<name>.webm 或 assets/sound/<name>，渲染层拿去做 blob URL */
+  readAsset(kind: 'webm' | 'sound', name: string): Promise<ArrayBuffer>
   onEvent(cb: (e: AlmaEvent) => void): () => void
   onMenu(cb: (m: MenuAction) => void): () => void
 }

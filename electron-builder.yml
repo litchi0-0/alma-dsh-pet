@@ -11,6 +11,8 @@ files:
   - assets/manifest.json
   - assets/tray.png
   - assets/icon.png
+  - assets/webm/**
+  - assets/sound/**
   - package.json
 mac:
   category: public.app-category.utilities

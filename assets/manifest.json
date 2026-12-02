@@ -5,7 +5,8 @@
     "ref": "cd6e10dc818bf162c3e5c9907355fe1fdc3e82c1",
     "dir": "dsh-pet/assets/webm",
     "license": "MIT",
-    "trayIcon": "dsh-pet/assets/logo.png"
+    "trayIcon": "dsh-pet/assets/logo.png",
+    "clickSound": "dsh-pet/assets/sound/click-duck.wav"
   },
   "defaults": {
     "petHeight": 260,
@@ -35,6 +36,11 @@
     "durationMs": 5000,
     "maxVisible": 2
   },
+  "sound": {
+    "click": "click-duck.wav",
+    "clickVolume": 0.5,
+    "clickThrottleMs": 100
+  },
   "animations": {
     "idle": [{ "name": "待机呼吸休闲", "weight": 1 }],
     "drag": [{ "name": "被鼠标拖拽悬空反馈", "weight": 1 }],
@@ -53,7 +59,15 @@
       { "name": "写代码", "weight": 2 }
     ],
     "events": {
-      "done": [{ "name": "工作状态-雀跃庆祝", "weight": 1 }]
+      "done": [{ "name": "工作状态-雀跃庆祝", "weight": 1 }],
+      "workStatus": [
+        { "name": "工作状态-思考冒泡", "weight": 1 },
+        { "name": "工作状态-忙碌点按", "weight": 1 },
+        { "name": "工作状态-清点归档", "weight": 1 },
+        { "name": "工作状态-原地踱步张望", "weight": 1 },
+        { "name": "工作状态-雀跃庆祝", "weight": 1 },
+        { "name": "工作状态-垂头叹气冒汗", "weight": 1 }
+      ]
     },
     "sleep": {
       "start": [{ "name": "睡觉-开始", "weight": 1 }],

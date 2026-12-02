@@ -1,4 +1,5 @@
-// 所有 alma CLI 调用的唯一出口：execFile 跑 alma，带超时；失败 / 非零退出一律 reject。
+// 所有 alma 调用的唯一出口：execFile 跑 alma CLI，带超时；失败 / 非零退出一律 reject。
+// run-status 没有非阻塞的 CLI 命令（`alma thread wait` 会卡住），直接走本地 HTTP。
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -51,13 +52,18 @@ const TIMEOUTS = {
   status: 2_000,
   sleep: 2_000,
   wake: 2_000,
+  runStatus: 2_000,
 } as const
+
+/** 和 alma CLI 同一套默认值：ALMA_API_URL 环境变量，否则 localhost:23001；之后会被 `alma status` 输出里的地址覆盖 */
+const DEFAULT_BASE_URL = process.env.ALMA_API_URL || 'http://localhost:23001'
 
 export class CliAlmaBridge implements AlmaBridge {
   private readonly configured: string | null
   private readonly log: (msg: string) => void
   private bin: string | null = null
   private nextResolveAt = 0
+  private baseUrl = DEFAULT_BASE_URL
 
   constructor(configured: string | null, log: (msg: string) => void = () => {}) {
     this.configured = configured
@@ -111,13 +117,24 @@ export class CliAlmaBridge implements AlmaBridge {
   fatigue(): Promise<string> {
     return this.run(['fatigue'], TIMEOUTS.fatigue)
   }
-  status(): Promise<string> {
-    return this.run(['status'], TIMEOUTS.status)
+  async status(): Promise<string> {
+    const out = await this.run(['status'], TIMEOUTS.status)
+    // "✅ Alma is running at http://localhost:23001" → 记下地址给 run-status 用
+    const m = /https?:\/\/[^\s]+/.exec(out)
+    if (m) this.baseUrl = m[0].replace(/\/+$/, '')
+    return out
   }
   sleep(): Promise<string> {
     return this.run(['sleep'], TIMEOUTS.sleep)
   }
   wake(): Promise<string> {
     return this.run(['wake'], TIMEOUTS.wake)
+  }
+  /** GET /api/threads/:id/run-status，走本地 HTTP；非 2xx / 超时 reject */
+  async runStatus(threadId: string): Promise<string> {
+    const url = `${this.baseUrl}/api/threads/${encodeURIComponent(threadId)}/run-status`
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUTS.runStatus) })
+    if (!res.ok) throw new Error(`run-status ${threadId} HTTP ${res.status}`)
+    return await res.text()
   }
 }

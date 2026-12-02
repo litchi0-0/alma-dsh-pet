@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { CliAlmaBridge } from './almaBridge'
 import { ConfigStore } from './config'
 import { positionForCorner, isVisibleIn, windowSizeFor } from '../shared/defaults'
-import { parseManifest } from '../shared/manifest'
+import { allClipNames, parseManifest } from '../shared/manifest'
 import type { AlmaEvent, Manifest, Rect } from '../shared/types'
 import { Watcher } from '../src/alma/watcher'
 
@@ -156,6 +156,16 @@ function showContextMenu(sleeping: boolean): void {
     { label: '打开 Alma', click: () => void shell.openExternal(cfg.deepLinks.newThread) },
     { type: 'separator' },
     {
+      label: '点击音效',
+      type: 'checkbox',
+      checked: cfg.clickSound,
+      click: (item) => {
+        const v = item.checked
+        config.update({ clickSound: v })
+        win?.webContents.send('pet:menu', { action: 'set-click-sound', enabled: v })
+      },
+    },
+    {
       label: '置顶',
       type: 'checkbox',
       checked: cfg.alwaysOnTop,
@@ -193,6 +203,31 @@ function onAlmaEvent(e: AlmaEvent): void {
   if (win && !win.isDestroyed()) win.webContents.send('pet:event', e)
 }
 
+let clipNames: Set<string> | null = null
+
+/**
+ * 渲染层要素材字节（做成 blob URL 喂给 video / audio，切换动画不用等读盘）。
+ * 只认 manifest 里列出的片名和音效名，杜绝路径穿越。
+ */
+function readAsset(kind: unknown, name: unknown): ArrayBuffer {
+  if (typeof name !== 'string' || !name || name.includes('/') || name.includes('\\') || name.includes('..')) {
+    throw new Error('非法素材名')
+  }
+  let file: string
+  if (kind === 'webm') {
+    clipNames ??= new Set(allClipNames(manifest))
+    if (!clipNames.has(name)) throw new Error(`manifest 里没有这片：${name}`)
+    file = join(APP_ROOT, 'assets', 'webm', `${name}.webm`)
+  } else if (kind === 'sound') {
+    if (name !== manifest.sound.click) throw new Error(`manifest 里没有这个音效：${name}`)
+    file = join(APP_ROOT, 'assets', 'sound', name)
+  } else {
+    throw new Error(`未知素材类型：${String(kind)}`)
+  }
+  const buf = readFileSync(file)
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer
+}
+
 function setupWatcher(): void {
   const bridge = new CliAlmaBridge(config.get().almaBin, log)
   watcher = new Watcher(bridge, { onEvent: onAlmaEvent, log })
@@ -202,6 +237,7 @@ function setupWatcher(): void {
 function setupIpc(): void {
   ipcMain.handle('pet:get-config', () => config.get())
   ipcMain.handle('pet:get-manifest', () => manifest)
+  ipcMain.handle('pet:read-asset', (_e, kind: unknown, name: unknown) => readAsset(kind, name))
   ipcMain.handle('pet:get-bounds', () => windowRect())
   ipcMain.handle('pet:get-display-area', () => {
     const d = screen.getDisplayMatching(win!.getBounds())

@@ -1,8 +1,9 @@
 // Watcher：按周期轮询 alma CLI，把变化整理成 AlmaEvent 发出去。跑在主进程，bridge 由外部注入。
-import type { AlmaBridge, AlmaEvent, Mood, ThreadInfo } from '../../shared/types'
+import type { AlmaBridge, AlmaEvent, Mood, RunStatus, ThreadInfo, WorkState } from '../../shared/types'
 import { diffThreads } from './diff'
 import { classifyMood } from './mood'
-import { parseEmotion, parseFatigue, parseStatus, parseThreads } from './parse'
+import { parseEmotion, parseFatigue, parseRunStatus, parseStatus, parseThreads } from './parse'
+import { aggregateWork, candidatesFor } from './work'
 
 export class AlmaOfflineError extends Error {
   constructor(cmd: string) {
@@ -19,16 +20,21 @@ export const OFFLINE_BRIDGE: AlmaBridge = {
   status: () => Promise.reject(new AlmaOfflineError('status')),
   sleep: () => Promise.reject(new AlmaOfflineError('sleep')),
   wake: () => Promise.reject(new AlmaOfflineError('wake')),
+  runStatus: () => Promise.reject(new AlmaOfflineError('run-status')),
 }
 
-export type WatcherTask = 'status' | 'emotion' | 'threads' | 'fatigue'
+export type WatcherTask = 'status' | 'emotion' | 'threads' | 'work' | 'fatigue'
 
 export const DEFAULT_INTERVALS: Record<WatcherTask, number> = {
   status: 30_000,
   emotion: 3_000,
   threads: 10_000,
+  work: 3_000,
   fatigue: 60_000,
 }
+
+/** 这么久内更新过的线程才去查 run-status（加上一轮正忙的） */
+export const WORK_RECENT_MS = 30 * 60_000
 
 /** emotion 连续失败这么多次就放弃当前 mood */
 export const EMOTION_FAIL_LIMIT = 3
@@ -55,6 +61,8 @@ export class Watcher {
   private emotionFails = 0
   private threads: ThreadInfo[] | null = null
   private fatigueHold: { asleep: boolean; until: number } | null = null
+  private work: { state: WorkState; threadId: string | null; title: string | null } = { state: 'idle', threadId: null, title: null }
+  private busyIds: ReadonlySet<string> = new Set()
 
   constructor(bridge: AlmaBridge, opts: WatcherOptions) {
     this.bridge = bridge
@@ -69,6 +77,10 @@ export class Watcher {
 
   get currentMood(): Mood {
     return this.mood
+  }
+
+  get currentWork(): { state: WorkState; threadId: string | null; title: string | null } {
+    return this.work
   }
 
   start(): void {
@@ -101,8 +113,22 @@ export class Watcher {
   }
 
   private emit(e: AlmaEvent): void {
-    this.log(`事件 ${e.type}${e.type === 'mood' ? ` ${e.mood}` : ''}${e.type === 'thread:updated' ? ` ${e.title}` : ''}`)
+    const detail =
+      e.type === 'mood'
+        ? ` ${e.mood}`
+        : e.type === 'thread:updated'
+          ? ` ${e.title}`
+          : e.type === 'work'
+            ? ` ${e.state}${e.title ? ` (${e.title})` : ''}`
+            : ''
+    this.log(`事件 ${e.type}${detail}`)
     this.onEvent(e)
+  }
+
+  private setWork(next: { state: WorkState; threadId: string | null; title: string | null }): void {
+    if (next.state === this.work.state && next.threadId === this.work.threadId) return
+    this.work = next
+    this.emit({ type: 'work', ...next })
   }
 
   private readonly taskFns: Record<WatcherTask, () => Promise<void>> = {
@@ -116,6 +142,11 @@ export class Watcher {
       if (online !== this.online) {
         this.online = online
         this.emit({ type: online ? 'alma:online' : 'alma:offline' })
+        // 掉线了就别让桌宠一直保持着"忙碌"姿势
+        if (!online) {
+          this.busyIds = new Set()
+          this.setWork({ state: 'idle', threadId: null, title: null })
+        }
       }
     },
 
@@ -147,6 +178,25 @@ export class Watcher {
       const changed = diffThreads(this.threads, list)
       this.threads = list
       for (const t of changed) this.emit({ type: 'thread:updated', id: t.id, title: t.title })
+    },
+
+    // 哪个线程在干活：只查"最近更新过 + 上一轮正忙"的线程，每 3s 一轮
+    work: async () => {
+      if (!this.isOnline || !this.threads) return
+      const ids = candidatesFor(this.threads, this.busyIds, Date.now(), WORK_RECENT_MS)
+      const list: RunStatus[] = []
+      await Promise.all(
+        ids.map(async (id) => {
+          try {
+            const rs = parseRunStatus(await this.bridge.runStatus(id))
+            if (rs) list.push(rs)
+          } catch {
+            /* 单个线程查不到不影响其它 */
+          }
+        }),
+      )
+      this.busyIds = new Set(list.filter((r) => r.busy).map((r) => r.id))
+      this.setWork(aggregateWork(list))
     },
 
     fatigue: async () => {
