@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' file:; connect-src 'self' ws: http://localhost:*"
+    />
+    <title>alma-dsh-pet</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="bubbles" aria-live="polite"></div>
+      <div id="stage">
+        <div id="pet-box">
+          <video id="video-a" muted playsinline autoplay loop></video>
+          <video id="video-b" muted playsinline loop></video>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

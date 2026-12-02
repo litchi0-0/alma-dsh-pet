@@ -1,0 +1,23 @@
+{
+  "//": "主进程 / preload / shared / src/alma：编译成 CommonJS 到 dist-electron/，目录结构与源码一致",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "CommonJS",
+    "moduleResolution": "node10",
+    "strict": true,
+    "outDir": "dist-electron",
+    "rootDir": ".",
+    "sourceMap": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "types": ["node"]
+  },
+  "include": ["electron", "shared", "src/alma"]
+}
