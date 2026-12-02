@@ -1,0 +1,130 @@
+:root {
+  --pet-w: 462px;
+  --pet-h: 260px;
+  --bubble-h: 140px;
+  --bottom: 20px;
+  --margin-x: 20px;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  font-family: -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif;
+}
+
+#app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 var(--margin-x) var(--bottom);
+  box-sizing: border-box;
+}
+
+/* ---------- 头顶气泡 ---------- */
+#bubbles {
+  height: var(--bubble-h);
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 10px;
+  box-sizing: border-box;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.bubble {
+  position: relative;
+  pointer-events: auto;
+  max-width: 92%;
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #333;
+  font-size: 14px;
+  line-height: 1.35;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  word-break: break-word;
+  animation: bubble-in 0.18s ease-out;
+}
+
+.bubble.clickable {
+  cursor: pointer;
+}
+.bubble.clickable:hover {
+  background: #fff;
+}
+
+.bubble:last-child::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  border: 8px solid transparent;
+  border-top-color: rgba(255, 255, 255, 0.94);
+  border-bottom: 0;
+}
+
+.bubble.leaving {
+  animation: bubble-out 0.2s ease-in forwards;
+}
+
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes bubble-out {
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* ---------- 宠物 ---------- */
+#stage {
+  position: relative;
+  width: var(--pet-w);
+  height: var(--pet-h);
+  flex: none;
+}
+
+#pet-box {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+
+#pet-box video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+#pet-box video.hidden {
+  visibility: hidden;
+}
