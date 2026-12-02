@@ -10,6 +10,7 @@ files:
   - dist-electron/**
   - assets/manifest.json
   - assets/tray.png
+  - assets/icon.png
   - package.json
 mac:
   category: public.app-category.utilities
@@ -17,7 +18,7 @@ mac:
     - target: dmg
       arch:
         - arm64
-  icon: assets/tray.png
+  icon: assets/icon.png
   hardenedRuntime: false
   gatekeeperAssess: false
 dmg:

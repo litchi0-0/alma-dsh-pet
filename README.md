@@ -23,6 +23,13 @@ npm run dev                 # 编译主进程 → 起 Vite → 起 Electron（�
 npm test                    # vitest，纯逻辑模块
 npm run typecheck           # 渲染层 + 主进程两套 tsconfig
 npm run build               # typecheck → test → vite build → tsc → electron-builder 打 arm64 dmg 到 release/
+npm run build:dir           # 只打 release/mac-arm64/alma-dsh-pet.app，不打 dmg
+```
+
+打包时 electron-builder 要下 Electron zip，国内网络建议带上镜像：
+
+```bash
+ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm run build
 ```
 
 调试渲染层：DevTools 没有自动打开，开发模式下按 `Cmd+R` 刷新渲染层；想看 console 就看终端——渲染层的 `console.log` 会转发到主进程 stdout。
@@ -62,7 +69,7 @@ npm run build               # typecheck → test → vite build → tsc → elec
 
 ## 素材
 
-`assets/webm/` 里 16 段 VP9-alpha 透明 webm 全部来自 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)（MIT），`assets/manifest.json` 记录了来源 commit、各池权重、mood 规则和物理参数。许可证原文在 `assets/webm/LICENSE-dsh-pet.txt`。
+`assets/webm/` 里 16 段 VP9-alpha 透明 webm 全部来自 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)（MIT），`assets/manifest.json` 记录了来源 commit、各池权重、mood 规则和物理参数。许可证原文在 `assets/webm/LICENSE-dsh-pet.txt`。`assets/tray.png` 是 dsh-pet 的 logo（托盘图标），`assets/icon.png` 是它放大到 1024 的版本（electron-builder 打 mac 包要求 ≥512），想换应用图标直接替换 `assets/icon.png`。
 
 ## 目录
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 按 assets/manifest.json 从 dsh-pet 仓库的 raw 直链拉素材到 assets/webm/，已存在且非空的跳过。
 // 用法：node scripts/fetch-assets.mjs [--force]
+import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -53,3 +54,16 @@ for (const t of targets) {
 
 console.log(`\n完成：拉取 ${ok}，跳过 ${skipped}，失败 ${failed}（共 ${targets.length}）`)
 if (failed > 0) process.exit(1)
+
+// 应用图标：electron-builder 打 mac 包要 ≥512×512，logo 只有 256，用 sips 放大成 1024 顶着（想换就自己放一张 assets/icon.png）
+const iconPath = join(root, 'assets/icon.png')
+if (force || !existsSync(iconPath)) {
+  try {
+    await new Promise((resolve, reject) => {
+      execFile('sips', ['-z', '1024', '1024', join(root, 'assets/tray.png'), '--out', iconPath], (err) => (err ? reject(err) : resolve()))
+    })
+    console.log(`生成  assets/icon.png（1024×1024，由 tray.png 放大）`)
+  } catch (err) {
+    console.error(`生成 icon.png 失败（macOS 自带 sips）：${err.message}`)
+  }
+}

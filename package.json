@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "start": "npm run build:renderer && npm run build:main && electron .",
-    "build": "npm run typecheck && npm run test && npm run build:renderer && npm run build:main && electron-builder"
+    "build": "npm run typecheck && npm run test && npm run build:renderer && npm run build:main && electron-builder --publish never",
+    "build:dir": "npm run build:renderer && npm run build:main && electron-builder --dir --publish never"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",
