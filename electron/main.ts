@@ -124,6 +124,8 @@ function createWindow(): void {
       win?.hide()
     }
   })
+  // 渲染层的 console 转发到终端，开发时能看到
+  win.webContents.on('console-message', (e) => log(`[renderer] ${e.message}`))
 
   if (DEV_URL) void win.loadURL(DEV_URL)
   else void win.loadFile(join(APP_ROOT, 'dist', 'index.html'))
@@ -238,7 +240,8 @@ async function boot(): Promise<void> {
   config = new ConfigStore(join(app.getPath('userData'), 'config.json'), log)
   log(`配置文件：${join(app.getPath('userData'), 'config.json')}`)
 
-  app.setLoginItemSettings({ openAtLogin: config.get().launchAtLogin })
+  // 只有开着开机自启才去同步系统设置；没签名的开发实例调这个会报 Operation not permitted
+  if (config.get().launchAtLogin) app.setLoginItemSettings({ openAtLogin: true })
   createWindow()
   createTray()
   setupIpc()
